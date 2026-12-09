@@ -176,6 +176,11 @@ run_with_optional_timeout() {
   return "${status}"
 }
 
+# A home OpenClaw has never run in holds only the config this image writes there.
+is_new_openclaw_home() {
+  [ -z "$(/usr/bin/find "${OPENCLAW_STATE_DIR}" -mindepth 1 -maxdepth 1 ! -name 'openclaw.json*' -print -quit 2>/dev/null)" ]
+}
+
 ensure_hooks() {
   mkdir -p "${AGENT37_HOOKS_DIR}"
   if [ ! -f "${AGENT37_POST_IMAGE_UPDATE_HOOK}" ]; then
@@ -217,10 +222,16 @@ run_post_update_hook_if_needed() {
   # part-way on every boot, and the gateway cannot start until it finishes anyway.
   # Run it twice when the first pass fails: doctor checks that read the agent DB still see the
   # pre-upgrade schema in the same pass that upgraded it, and a second pass then completes.
+  # A new home has no state to upgrade, and the pass keeps the gateway down for about three
+  # minutes there, so a new instance answered no chat for that long.
   local doctor_ok=1
-  openclaw_cmd update repair --accept-capabilities --yes </dev/null \
-    || openclaw_cmd update repair --accept-capabilities --yes </dev/null \
-    || { doctor_ok=0; log "openclaw update repair failed; it will retry on next restart/update."; }
+  if [ "${NEW_OPENCLAW_HOME}" = yes ]; then
+    log "New home; nothing for openclaw update repair to upgrade."
+  else
+    openclaw_cmd update repair --accept-capabilities --yes </dev/null \
+      || openclaw_cmd update repair --accept-capabilities --yes </dev/null \
+      || { doctor_ok=0; log "openclaw update repair failed; it will retry on next restart/update."; }
+  fi
   if run_with_optional_timeout 900 bash "${AGENT37_POST_IMAGE_UPDATE_HOOK}" && [ "${doctor_ok}" = 1 ]; then
     printf '%s\n' "${AGENT37_RUNTIME_IMAGE_REF}" > "${AGENT37_LAST_IMAGE_REF_PATH}"
   else
@@ -408,6 +419,8 @@ supervise() {
 log "Booting (uid=$(id -u) gateway_port=${GATEWAY_PORT} openclaw_port=${OPENCLAW_NATIVE_PORT} terminal_port=${TERMINAL_PORT} filebrowser_port=${FILEBROWSER_PORT} starter_proxy_url_set=$(is_set "${STARTER_PROXY_URL}") image_ref=${AGENT37_RUNTIME_IMAGE_REF:-<unset>})"
 
 ensure_base_dirs
+NEW_OPENCLAW_HOME=no
+is_new_openclaw_home && NEW_OPENCLAW_HOME=yes
 set_runtime_path
 build_runtime_env_assignments
 trap 'cleanup; exit 143' SIGTERM
