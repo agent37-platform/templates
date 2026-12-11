@@ -67,7 +67,7 @@ RUN npm install -g "playwright@${PLAYWRIGHT_VERSION}" \
 # renameat2(RENAME_NOREPLACE), which gets EINVAL on the sandbox's home mount and does not fall back,
 # so every turn on a fresh state dir fails (openclaw/fs-safe#828). 2026.10.1 is the first release
 # with the fallback. The extended-stable line (2026.9.33) still ships 0.21.1, so stay on latest.
-ARG OPENCLAW_VERSION=2026.11.3
+ARG OPENCLAW_VERSION=2026.12.8
 RUN echo "Installing OpenClaw ${OPENCLAW_VERSION}" \
   && curl -fsSL https://openclaw.ai/install.sh | bash -s -- \
     --install-method npm \
@@ -81,13 +81,14 @@ RUN echo "Installing OpenClaw ${OPENCLAW_VERSION}" \
 # OpenClaw >= 2026.8.1 treats a 9p filesystem as a cross-VM share and forces its SQLite
 # databases into rollback journaling (readers block writers). Every mount inside a gVisor
 # sandbox reports 9p, but it is a same-kernel passthrough, so WAL is safe there. Take 9p off
-# the check; the virtiofs/nfs/smb guards stay. The bundler inlines the check into six dist files
-# in 2026.11.3, where the 9p magic (16914839) is an entry in a set of filesystem magics. Each edit
-# must hit exactly once per file, so a future release that moves the code fails the build instead
-# of silently shipping unpatched.
+# the check; the virtiofs/nfs/smb guards stay. The bundler inlines the check into nine dist files
+# in 2026.12.8, five of them minified workers that keep none of its names, so the files are found
+# by the 9p magic itself (16914839), an entry in a set of filesystem magics. Each edit must hit
+# exactly once per file, so a future release that moves the code fails the build instead of
+# silently shipping unpatched.
 RUN set -eu; dist="$(npm root -g)/openclaw/dist"; \
-  files="$(grep -rlE 'LINUX_V9FS_SUPER_MAGIC|CROSS_VM_FILESYSTEM_TYPES' "${dist}" | grep -v control-ui)"; \
-  [ "$(printf '%s\n' ${files} | wc -l)" -eq 6 ] || { echo "expected 6 files with the 9p check, got: ${files}" >&2; exit 1; }; \
+  files="$(grep -rlE '\b16914839\b' "${dist}" | grep -v control-ui)"; \
+  [ "$(printf '%s\n' ${files} | wc -l)" -eq 9 ] || { echo "expected 9 files with the 9p check, got: ${files}" >&2; exit 1; }; \
   for f in ${files}; do \
     for pat in '\b16914839\b' '\.startsWith\(["`]9p["`]\)' '["`]9p["`],' '["`]9p2000\.l["`]'; do \
       [ "$(grep -cE "${pat}" "${f}")" -eq 1 ] || { echo "pattern ${pat} not found exactly once in ${f}" >&2; exit 1; }; \
