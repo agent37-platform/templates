@@ -486,6 +486,7 @@ start_hermes_dashboard_relay() {
   log "Starting hermes dashboard relay (0.0.0.0:${HERMES_DASHBOARD_PORT} -> 127.0.0.1:${HERMES_DASHBOARD_LOOPBACK_PORT})..."
   # RELAY_REWRITE_ORIGIN=1: Hermes' WS guard rejects a non-loopback Origin too, not just Host (rationale in dashboard-relay.js).
   RELAY_LISTEN_PORT="${HERMES_DASHBOARD_PORT}" RELAY_TARGET_PORT="${HERMES_DASHBOARD_LOOPBACK_PORT}" RELAY_REWRITE_ORIGIN=1 \
+    RELAY_LAUNCH_TOKEN_FILE="${HOME}/.local/state/hermes/gateway-locks/host-serve.token" \
     /usr/local/bin/node /usr/local/lib/agent37/dashboard-relay.js &
   hermes_dashboard_relay_pid=$!
 }
