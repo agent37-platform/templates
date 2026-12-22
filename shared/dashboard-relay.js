@@ -17,6 +17,7 @@
 // When that ships and we pin a version with it, set allowed_hosts and remove this.
 //
 // HTTP + WebSocket, no dependencies (built-in http + net only).
+const fs = require('fs');
 const http = require('http');
 const net = require('net');
 
@@ -31,6 +32,11 @@ const HOST_VALUE = `${TARGET_HOST}:${TARGET_PORT}`;
 // (e.g. OpenClaw's gateway.controlUi.allowedOrigins), which need to see the genuine browser Origin.
 const REWRITE_ORIGIN = process.env.RELAY_REWRITE_ORIGIN === '1';
 const ORIGIN_VALUE = `http://${HOST_VALUE}`;
+// Hermes 1.0 keeps its dashboard credential out of the page: a browser signs in through a one-use
+// launch link minted with the session token Hermes writes to a user-only file. Whoever reaches this
+// relay has passed the edge sign-in, so opening / goes through that link. Hermes images set the file.
+const LAUNCH_TOKEN_FILE = process.env.RELAY_LAUNCH_TOKEN_FILE || '';
+const LAUNCHED_PARAM = 'a37_launched';
 
 function log(...args) {
   console.log(new Date().toISOString(), '[dashboard-relay]', ...args);
@@ -51,7 +57,43 @@ function rewriteHeaders(reqHeaders) {
   return headers;
 }
 
+function launchQuery(req) {
+  if (!LAUNCH_TOKEN_FILE || req.method !== 'GET' || req.headers['sec-fetch-dest'] !== 'document') return null;
+  const url = new URL(req.url, 'http://relay');
+  if (url.pathname !== '/' || url.searchParams.has(LAUNCHED_PARAM)) return null;
+  url.searchParams.set(LAUNCHED_PARAM, '1');
+  return url.search;
+}
+
+function redirectThroughLaunch(res, query) {
+  const fail = () => {
+    if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain' });
+    res.end('dashboard sign-in unavailable, try again in a moment');
+  };
+  let token = '';
+  try { token = fs.readFileSync(LAUNCH_TOKEN_FILE, 'utf8').trim(); } catch { /* not written yet */ }
+  if (!token) return fail();
+  const mint = http.request(
+    { host: TARGET_HOST, port: TARGET_PORT, method: 'POST', path: '/api/webapp/window-ticket', headers: { host: HOST_VALUE, 'x-hermes-session-token': token } },
+    (mres) => {
+      let body = '';
+      mres.on('data', (chunk) => { body += chunk; });
+      mres.on('end', () => {
+        let ticket = '';
+        try { ticket = JSON.parse(body).ticket || ''; } catch { /* not JSON */ }
+        if (mres.statusCode !== 200 || !ticket) return fail();
+        res.writeHead(302, { location: `/webapp/launch#${new URLSearchParams({ ticket, query })}`, 'cache-control': 'no-store' });
+        res.end();
+      });
+    }
+  );
+  mint.on('error', fail);
+  mint.end();
+}
+
 const server = http.createServer((req, res) => {
+  const query = launchQuery(req);
+  if (query !== null) return redirectThroughLaunch(res, query);
   const headers = rewriteHeaders(req.headers);
   const upstream = http.request(
     { host: TARGET_HOST, port: TARGET_PORT, method: req.method, path: req.url, headers },

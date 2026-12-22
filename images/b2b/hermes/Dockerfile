@@ -16,7 +16,7 @@
 # through /usr/local/bin/python3, which would put its Python ahead of Debian's on PATH here), and
 # the environment is handed to node (uid 1000) so `uv pip install --python "$HERMES_PYTHON"`
 # still works; the rest of the tree stays root's and read-only, as upstream ships it.
-ARG HERMES_VERSION=v0.23.1
+ARG HERMES_VERSION=v1.0.8
 FROM nousresearch/hermes-agent:${HERMES_VERSION} AS hermes
 RUN ln -sfn "$(readlink -f /opt/hermes/.venv/bin/python)" /opt/hermes/.venv/bin/python \
   && chown -R 1000:1000 /opt/hermes/.venv
@@ -89,7 +89,7 @@ RUN ln -s /opt/hermes/.venv/bin/hermes /usr/local/bin/hermes \
 # skips the Claude Agent SDK's platform packages (a bundled Claude Code binary this
 # image does not ship: the claude-code harness lives only in the consumer app image,
 # which bakes the CLI on top of this one; here it reports agent_unavailable).
-ARG GATEWAY_VERSION=v0.18.1
+ARG GATEWAY_VERSION=v0.18.2
 RUN git clone --depth 1 --branch "${GATEWAY_VERSION}" https://github.com/agent37-platform/gateway.git /usr/local/lib/agent37-gateway \
   && cd /usr/local/lib/agent37-gateway \
   && npm ci --no-audit --no-fund --omit=optional \
