@@ -292,6 +292,10 @@ run_post_update_hook_if_needed() {
   fi
 
   log "Runtime image changed (${previous_ref:-<unset>} -> ${AGENT37_RUNTIME_IMAGE_REF}); running post-image-update hook."
+  # Hermes keeps its compiled Python on the volume, and Python trusts a compiled file whose source
+  # has the same date and size. Files in a running image all carry one date, so a package that only
+  # changed its version number would load the previous image's copy.
+  rm -rf "${HOME}/.cache/hermes-pycache"
   if run_with_optional_timeout 900 bash "${AGENT37_POST_IMAGE_UPDATE_HOOK}"; then
     printf '%s\n' "${AGENT37_RUNTIME_IMAGE_REF}" > "${AGENT37_LAST_IMAGE_REF_PATH}"
   else
